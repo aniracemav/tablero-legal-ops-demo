@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tablero Legal Ops · Demo</title>
+<style>
+:root{--ink:#1d2724;--mute:#5d6a65;--line:#d9dfdb;--bg:#f3f5f3;--acc:#1f5c4a}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{padding:18px 20px;background:#fff;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+h1{font-size:20px;margin:0}
+header p{margin:2px 0 0;color:var(--mute);font-size:13px}
+header>div{flex:1 1 280px}
+label{font-size:13px;color:var(--mute)}
+select,button{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+button{cursor:pointer}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#board{display:flex;gap:12px;padding:16px 20px;overflow-x:auto}
+.col{flex:1 0 205px}
+.col h2{font-size:14px;margin:0 0 8px}
+.card{display:block;width:100%;text-align:left;margin-bottom:8px;padding:11px}
+.card small{display:block;color:var(--mute)}
+.card[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+#panel{margin:0 20px 24px;padding:18px;background:#fff;border:1px solid var(--line);border-radius:8px;display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+#panel h3{font-size:15px;margin:0 0 8px}
+#panel label{display:block;color:var(--ink);margin:5px 0;font-size:14px}
+ul{padding-left:18px;margin:0;font-size:13px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Tablero Legal Ops</h1><p>Demostración con datos ficticios. Nada se guarda ni se envía.</p></div>
+  <label>Rol<br><select id="rol"><option value="legal">Legal</option><option value="asesor">Asesor</option></select></label>
+  <label>Operación<br><select id="tipo"><option value="">Todas</option><option value="venta">Venta</option><option value="renta">Renta</option></select></label>
+</header>
+<main><div id="board"></div><section id="panel" aria-live="polite"></section></main>
+<script>
+const FASES = ['Captación', 'Oferta', 'Contrato', 'Formalización', 'Cierre'];
+// Documentos que deben estar completos para salir de cada fase
+const REQUISITOS = [
+  ['Identificación del propietario', 'Título de propiedad'],
+  ['Oferta firmada', 'Identificación del cliente'],
+  ['Contrato revisado por Legal', 'Contrato firmado'],
+  ['Expediente completo'],
+  [],
+];
+const ESTATUS = ['Sin solicitud', 'Solicitado', 'En proceso', 'Atendido'];
+const nueva = (id, tipo, inmueble, fase, legal) => ({
+  id, tipo, inmueble, fase, legal, bitacora: ['Operación de ejemplo creada'],
+  docs: Object.fromEntries(REQUISITOS.slice(0, fase).flat().map(d => [d, true])),
+});
+const ops = [
+  nueva('DEMO-001', 'venta', 'Casa de ejemplo A', 0, 0),
+  nueva('DEMO-002', 'renta', 'Departamento de ejemplo B', 1, 1),
+  nueva('DEMO-003', 'venta', 'Departamento de ejemplo C', 2, 2),
+  nueva('DEMO-004', 'renta', 'Local de ejemplo D', 2, 1),
+  nueva('DEMO-005', 'venta', 'Casa de ejemplo E', 3, 3),
+];
+let actual = ops[2];
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...hijos) => { const n = Object.assign(document.createElement(tag), props); n.append(...hijos); return n; };
+const registrar = (op, texto) => op.bitacora.unshift(`${$('rol').selectedOptions[0].text}: ${texto}`);
+
+function pintar() {
+  const tipo = $('tipo').value, esLegal = $('rol').value === 'legal';
+  const visibles = ops.filter(o => !tipo || o.tipo === tipo);
+  if (!visibles.includes(actual)) actual = visibles[0];
+  $('board').replaceChildren(...FASES.map((f, i) => {
+    const suyas = visibles.filter(o => o.fase === i);
+    return el('div', { className: 'col' }, el('h2', { textContent: `${f} (${suyas.length})` }),
+      ...suyas.map(o => {
+        const b = el('button', { className: 'card', onclick: () => { actual = o; pintar(); } },
+          el('strong', { textContent: o.inmueble }), el('small', { textContent: `${o.id} · ${o.tipo}` }));
+        b.setAttribute('aria-pressed', o === actual);
+        return b;
+      }));
+  }));
+
+  const op = actual, req = REQUISITOS[op.fase], faltan = req.filter(d => !op.docs[d]);
+  const checklist = el('div', {}, el('h3', { textContent: `${op.inmueble}: ${FASES[op.fase]}` }),
+    ...req.map(d => {
+      const soloLegal = d.includes('Legal');
+      const c = el('input', { type: 'checkbox', checked: !!op.docs[d], disabled: soloLegal && !esLegal,
+        onchange: e => { op.docs[d] = e.target.checked; registrar(op, `${d}: ${e.target.checked ? 'recibido' : 'pendiente'}`); pintar(); } });
+      return el('label', {}, c, ' ' + d);
+    }));
+  if (op.fase < FASES.length - 1) checklist.append(
+    el('p', { className: 'note', textContent: faltan.length ? `Faltan ${faltan.length} requisito(s) para avanzar.` : 'Requisitos completos.' }),
+    el('button', { className: 'main', textContent: 'Avanzar de fase', disabled: faltan.length > 0,
+      onclick: () => { op.fase++; registrar(op, `avanzó a ${FASES[op.fase]}`); pintar(); } }));
+  else checklist.append(el('p', { className: 'note', textContent: 'Operación concluida.' }));
+
+  const mesa = el('div', {}, el('h3', { textContent: 'Mesa legal' }));
+  if (esLegal) {
+    const s = el('select', { onchange: e => { op.legal = +e.target.value; registrar(op, `solicitud ${ESTATUS[op.legal].toLowerCase()}`); pintar(); } },
+      ...ESTATUS.map((t, i) => el('option', { value: i, textContent: t, selected: i === op.legal })));
+    s.setAttribute('aria-label', 'Estatus de la solicitud legal');
+    mesa.append(s);
+  } else mesa.append(el('p', { className: 'note', textContent: `Estatus: ${ESTATUS[op.legal]}. Solo Legal puede modificarlo.` }),
+    el('button', { textContent: 'Solicitar a Legal', disabled: op.legal > 0, onclick: () => { op.legal = 1; registrar(op, 'solicitó apoyo legal'); pintar(); } }));
+
+  $('panel').replaceChildren(checklist, mesa,
+    el('div', {}, el('h3', { textContent: 'Bitácora' }), el('ul', {}, ...op.bitacora.map(t => el('li', { textContent: t })))));
+}
+$('rol').onchange = $('tipo').onchange = pintar;
+pintar();
+</script>
+</body>
+</html>
